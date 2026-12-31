@@ -1,0 +1,1020 @@
+local function bootXenoUI()
+	if getgenv and getgenv().__XENO_UI_RUNNING then
+		pcall(function()
+			local cg = game:GetService("CoreGui")
+			local oldCg = cg:FindFirstChild("XenoRectUI")
+			if oldCg then oldCg:Destroy() end
+		end)
+		pcall(function()
+			local lp = game:GetService("Players").LocalPlayer
+			local pg = lp and lp:FindFirstChild("PlayerGui")
+			local oldPg = pg and pg:FindFirstChild("XenoRectUI")
+			if oldPg then oldPg:Destroy() end
+		end)
+	end
+	if getgenv then
+		getgenv().__XENO_UI_RUNNING = true
+	end
+
+	local Players = game:GetService("Players")
+	local StarterGui = game:GetService("StarterGui")
+	local UserInputService = game:GetService("UserInputService")
+	local RunService = game:GetService("RunService")
+	local HttpService = game:GetService("HttpService")
+	local CoreGui = game:GetService("CoreGui")
+	local Workspace = game:GetService("Workspace")
+
+	local player = Players.LocalPlayer
+	local MAX_TABS = 12
+	local SAVE_DIR = "XenoRectUI_Tabs"
+	local MANIFEST_PATH = SAVE_DIR .. "/manifest.json"
+	local SETTINGS_PATH = SAVE_DIR .. "/settings.json"
+	local ROXPLOIT_URL = "https://scriptblox.com/raw/Universal-Script-RoXploit-by-KrystalTeam-9328"
+	local DEX_URL = "https://github.com/FusionWTF/Dex-Explorer/releases/download/Beta/out.lua"
+	local DEX_FALLBACK_URLS = {
+		"https://raw.githubusercontent.com/Babyhamsta/RBLX_Scripts/main/Universal/BypassedDarkDex%20V3.lua",
+		"https://raw.githubusercontent.com/infyiff/backup/main/dex.lua",
+	}
+
+	local function getGuiParent()
+		local ok, target = pcall(function() return CoreGui end)
+		if ok and target then
+			local test = Instance.new("Folder")
+			test.Name = "__ParentTest"
+			local parented = pcall(function() test.Parent = target end)
+			test:Destroy()
+			if parented then return target end
+		end
+		if player then return player:WaitForChild("PlayerGui") end
+		return nil
+	end
+
+	local guiParent = getGuiParent()
+	if not guiParent then return end
+
+	local oldGui = guiParent:FindFirstChild("XenoRectUI")
+	if oldGui then oldGui:Destroy() end
+
+	local function hasFileIO()
+		return type(writefile) == "function"
+			and type(readfile) == "function"
+			and type(isfile) == "function"
+			and type(makefolder) == "function"
+			and type(isfolder) == "function"
+	end
+
+	local fileIOEnabled = hasFileIO()
+	if fileIOEnabled then
+		pcall(function()
+			if not isfolder(SAVE_DIR) then makefolder(SAVE_DIR) end
+		end)
+	end
+
+	local function safeWrite(path, content)
+		if not fileIOEnabled then return false end
+		return pcall(writefile, path, tostring(content or ""))
+	end
+
+	local function safeRead(path)
+		if not fileIOEnabled then return nil end
+		local okExists, exists = pcall(isfile, path)
+		if not okExists or not exists then return nil end
+		local okRead, data = pcall(readfile, path)
+		if okRead and type(data) == "string" then return data end
+		return nil
+	end
+
+	local settings = { autoAttach = false, showFps = false }
+	do
+		local raw = safeRead(SETTINGS_PATH)
+		if raw then
+			local ok, decoded = pcall(function() return HttpService:JSONDecode(raw) end)
+			if ok and type(decoded) == "table" then
+				settings.autoAttach = (decoded.autoAttach == true)
+				settings.showFps = (decoded.showFps == true)
+			end
+		end
+	end
+
+	local function saveSettings()
+		if not fileIOEnabled then return end
+		local ok, encoded = pcall(function()
+			return HttpService:JSONEncode({
+				autoAttach = settings.autoAttach == true,
+				showFps = settings.showFps == true,
+			})
+		end)
+		if ok and type(encoded) == "string" then safeWrite(SETTINGS_PATH, encoded) end
+	end
+
+	local ScreenGui = Instance.new("ScreenGui")
+	ScreenGui.Name = "XenoRectUI"
+	ScreenGui.ResetOnSpawn = false
+	ScreenGui.DisplayOrder = 999
+	ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	ScreenGui.Parent = guiParent
+
+	local FpsLabel = Instance.new("TextLabel")
+	FpsLabel.Name = "FpsLabel"
+	FpsLabel.Size = UDim2.new(0, 120, 0, 26)
+	FpsLabel.Position = UDim2.new(0.5, -60, 0, 8)
+	FpsLabel.BackgroundColor3 = Color3.fromRGB(18, 20, 24)
+	FpsLabel.BorderSizePixel = 0
+	FpsLabel.Text = "FPS: --"
+	FpsLabel.TextColor3 = Color3.fromRGB(120, 235, 160)
+	FpsLabel.Font = Enum.Font.Code
+	FpsLabel.TextSize = 13
+	FpsLabel.Visible = settings.showFps
+	FpsLabel.ZIndex = 120
+	FpsLabel.Parent = ScreenGui
+	Instance.new("UIStroke", FpsLabel).Color = Color3.fromRGB(58, 64, 78)
+
+	local function sendRobloxNotify(title, text)
+		pcall(function()
+			StarterGui:SetCore("SendNotification", {
+				Title = tostring(title or "Xeno"),
+				Text = tostring(text or ""),
+				Duration = 3,
+			})
+		end)
+	end
+
+	local ToastFrame = Instance.new("Frame")
+	ToastFrame.Name = "ToastFrame"
+	ToastFrame.Size = UDim2.new(0, 310, 0, 38)
+	ToastFrame.Position = UDim2.new(1, -326, 1, -54)
+	ToastFrame.BackgroundColor3 = Color3.fromRGB(24, 34, 30)
+	ToastFrame.BorderSizePixel = 0
+	ToastFrame.Visible = false
+	ToastFrame.ZIndex = 130
+	ToastFrame.Parent = ScreenGui
+	Instance.new("UIStroke", ToastFrame).Color = Color3.fromRGB(70, 210, 120)
+
+	local ToastLabel = Instance.new("TextLabel")
+	ToastLabel.Size = UDim2.new(1, -16, 1, 0)
+	ToastLabel.Position = UDim2.new(0, 8, 0, 0)
+	ToastLabel.BackgroundTransparency = 1
+	ToastLabel.Text = ""
+	ToastLabel.TextColor3 = Color3.fromRGB(165, 245, 195)
+	ToastLabel.Font = Enum.Font.Code
+	ToastLabel.TextSize = 12
+	ToastLabel.TextXAlignment = Enum.TextXAlignment.Left
+	ToastLabel.TextWrapped = true
+	ToastLabel.ZIndex = 131
+	ToastLabel.Parent = ToastFrame
+
+	local toastToken = 0
+	local function showFormToast(text, isError, duration)
+		toastToken += 1
+		local currentToken = toastToken
+		local dur = duration or 5
+		ToastLabel.Text = tostring(text)
+		if isError then
+			ToastFrame.BackgroundColor3 = Color3.fromRGB(42, 24, 26)
+			ToastLabel.TextColor3 = Color3.fromRGB(250, 175, 180)
+		else
+			ToastFrame.BackgroundColor3 = Color3.fromRGB(24, 34, 30)
+			ToastLabel.TextColor3 = Color3.fromRGB(165, 245, 195)
+		end
+		ToastFrame.Visible = true
+		task.delay(dur, function()
+			if toastToken == currentToken and ToastFrame and ToastFrame.Parent then
+				ToastFrame.Visible = false
+			end
+		end)
+	end
+
+	-- SELECTOR
+	local SelectorFrame = Instance.new("Frame")
+	SelectorFrame.Name = "SelectorFrame"
+	SelectorFrame.Size = UDim2.new(0, 380, 0, 165)
+	SelectorFrame.Position = UDim2.new(0.5, -190, 0.5, -82)
+	SelectorFrame.BackgroundColor3 = Color3.fromRGB(20, 22, 27)
+	SelectorFrame.BorderSizePixel = 0
+	SelectorFrame.ZIndex = 100
+	SelectorFrame.Parent = ScreenGui
+	Instance.new("UIStroke", SelectorFrame).Color = Color3.fromRGB(75, 84, 102)
+
+	local SelectorTop = Instance.new("Frame")
+	SelectorTop.Size = UDim2.new(1, 0, 0, 36)
+	SelectorTop.BackgroundColor3 = Color3.fromRGB(28, 31, 38)
+	SelectorTop.BorderSizePixel = 0
+	SelectorTop.ZIndex = 101
+	SelectorTop.Parent = SelectorFrame
+
+	local SelectorTitle = Instance.new("TextLabel")
+	SelectorTitle.Size = UDim2.new(1, -24, 1, 0)
+	SelectorTitle.Position = UDim2.new(0, 12, 0, 0)
+	SelectorTitle.BackgroundTransparency = 1
+	SelectorTitle.Text = "select this executor"
+	SelectorTitle.TextColor3 = Color3.fromRGB(235, 240, 250)
+	SelectorTitle.Font = Enum.Font.Code
+	SelectorTitle.TextSize = 14
+	SelectorTitle.TextXAlignment = Enum.TextXAlignment.Left
+	SelectorTitle.ZIndex = 102
+	SelectorTitle.Parent = SelectorTop
+
+	local ClassicPick = Instance.new("TextButton")
+	ClassicPick.Size = UDim2.new(0, 160, 0, 48)
+	ClassicPick.Position = UDim2.new(0, 22, 0, 68)
+	ClassicPick.BackgroundColor3 = Color3.fromRGB(34, 39, 49)
+	ClassicPick.BorderSizePixel = 0
+	ClassicPick.Text = "Classic"
+	ClassicPick.TextColor3 = Color3.fromRGB(235, 240, 250)
+	ClassicPick.Font = Enum.Font.Code
+	ClassicPick.TextSize = 14
+	ClassicPick.ZIndex = 102
+	ClassicPick.Parent = SelectorFrame
+	Instance.new("UIStroke", ClassicPick).Color = Color3.fromRGB(90, 102, 126)
+
+	local NewPick = Instance.new("TextButton")
+	NewPick.Size = UDim2.new(0, 160, 0, 48)
+	NewPick.Position = UDim2.new(1, -182, 0, 68)
+	NewPick.BackgroundColor3 = Color3.fromRGB(36, 66, 108)
+	NewPick.BorderSizePixel = 0
+	NewPick.Text = "New"
+	NewPick.TextColor3 = Color3.fromRGB(240, 248, 255)
+	NewPick.Font = Enum.Font.Code
+	NewPick.TextSize = 14
+	NewPick.ZIndex = 102
+	NewPick.Parent = SelectorFrame
+	Instance.new("UIStroke", NewPick).Color = Color3.fromRGB(115, 165, 235)
+
+	-- MAIN FRAME
+	local MainFrame = Instance.new("Frame")
+	MainFrame.Name = "MainFrame"
+	MainFrame.Size = UDim2.new(0, 680, 0, 395)
+	MainFrame.Position = UDim2.new(0.5, -340, 0.5, -197)
+	MainFrame.BackgroundColor3 = Color3.fromRGB(18, 20, 24)
+	MainFrame.BorderSizePixel = 0
+	MainFrame.ClipsDescendants = true
+	MainFrame.ZIndex = 50
+	MainFrame.Visible = false
+	MainFrame.Parent = ScreenGui
+	Instance.new("UIStroke", MainFrame).Color = Color3.fromRGB(58, 64, 78)
+
+	local TopBar = Instance.new("Frame")
+	TopBar.Size = UDim2.new(1, 0, 0, 34)
+	TopBar.BackgroundColor3 = Color3.fromRGB(26, 29, 35)
+	TopBar.BorderSizePixel = 0
+	TopBar.ZIndex = 52
+	TopBar.Parent = MainFrame
+
+	local TitleLabel = Instance.new("TextLabel")
+	TitleLabel.Size = UDim2.new(1, -190, 1, 0)
+	TitleLabel.Position = UDim2.new(0, 12, 0, 0)
+	TitleLabel.BackgroundTransparency = 1
+	TitleLabel.Text = "XENO // CLIENT"
+	TitleLabel.TextColor3 = Color3.fromRGB(230, 235, 245)
+	TitleLabel.Font = Enum.Font.Code
+	TitleLabel.TextSize = 14
+	TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+	TitleLabel.ZIndex = 53
+	TitleLabel.Parent = TopBar
+
+	local StatusDot = Instance.new("Frame")
+	StatusDot.Size = UDim2.new(0, 8, 0, 8)
+	StatusDot.Position = UDim2.new(1, -156, 0.5, -4)
+	StatusDot.BackgroundColor3 = Color3.fromRGB(220, 80, 80)
+	StatusDot.BorderSizePixel = 0
+	StatusDot.ZIndex = 53
+	StatusDot.Parent = TopBar
+
+	local StatusLabel = Instance.new("TextLabel")
+	StatusLabel.Size = UDim2.new(0, 80, 1, 0)
+	StatusLabel.Position = UDim2.new(1, -144, 0, 0)
+	StatusLabel.BackgroundTransparency = 1
+	StatusLabel.Text = "NOT READY"
+	StatusLabel.TextColor3 = Color3.fromRGB(220, 130, 130)
+	StatusLabel.Font = Enum.Font.Code
+	StatusLabel.TextSize = 11
+	StatusLabel.TextXAlignment = Enum.TextXAlignment.Left
+	StatusLabel.ZIndex = 53
+	StatusLabel.Parent = TopBar
+
+	local function makeWinBtn(text, xOffset, hoverColor)
+		local btn = Instance.new("TextButton")
+		btn.Size = UDim2.new(0, 28, 0, 24)
+		btn.Position = UDim2.new(1, xOffset, 0.5, -12)
+		btn.BackgroundColor3 = Color3.fromRGB(36, 40, 49)
+		btn.BorderSizePixel = 0
+		btn.Text = text
+		btn.TextColor3 = Color3.fromRGB(230, 235, 245)
+		btn.Font = Enum.Font.Code
+		btn.TextSize = 14
+		btn.AutoButtonColor = false
+		btn.ZIndex = 54
+		btn.Parent = TopBar
+		Instance.new("UIStroke", btn).Color = Color3.fromRGB(62, 68, 82)
+		btn.MouseEnter:Connect(function() btn.BackgroundColor3 = hoverColor end)
+		btn.MouseLeave:Connect(function() btn.BackgroundColor3 = Color3.fromRGB(36, 40, 49) end)
+		return btn
+	end
+
+	local MinBtn = makeWinBtn("-", -64, Color3.fromRGB(58, 66, 84))
+	local CloseBtn = makeWinBtn("X", -32, Color3.fromRGB(165, 52, 58))
+
+	local SideBar = Instance.new("Frame")
+	SideBar.Name = "SideBar"
+	SideBar.Size = UDim2.new(0, 150, 1, -34)
+	SideBar.Position = UDim2.new(0, 0, 0, 34)
+	SideBar.BackgroundColor3 = Color3.fromRGB(22, 25, 30)
+	SideBar.BorderSizePixel = 0
+	SideBar.ZIndex = 52
+	SideBar.Visible = false
+	SideBar.Parent = MainFrame
+
+	local SideBrand = Instance.new("TextLabel")
+	SideBrand.Size = UDim2.new(1, -16, 0, 36)
+	SideBrand.Position = UDim2.new(0, 12, 0, 8)
+	SideBrand.BackgroundTransparency = 1
+	SideBrand.Text = "Xeno  <"
+	SideBrand.TextColor3 = Color3.fromRGB(235, 240, 248)
+	SideBrand.Font = Enum.Font.GothamBold
+	SideBrand.TextSize = 16
+	SideBrand.TextXAlignment = Enum.TextXAlignment.Left
+	SideBrand.ZIndex = 53
+	SideBrand.Parent = SideBar
+
+	local navButtons = {}
+	local navItems = { "Dashboard", "Executor", "ScriptHub", "Client Manager", "Settings" }
+	for i, name in ipairs(navItems) do
+		local item = Instance.new("TextButton")
+		item.Size = UDim2.new(1, -16, 0, 30)
+		item.Position = UDim2.new(0, 8, 0, 46 + (i - 1) * 34)
+		item.BackgroundColor3 = Color3.fromRGB(22, 25, 30)
+		item.BorderSizePixel = 0
+		item.Text = name
+		item.TextColor3 = Color3.fromRGB(165, 173, 188)
+		item.Font = Enum.Font.Code
+		item.TextSize = 12
+		item.TextXAlignment = Enum.TextXAlignment.Left
+		item.ZIndex = 53
+		item.Parent = SideBar
+		navButtons[name] = item
+	end
+
+	local ContentArea = Instance.new("Frame")
+	ContentArea.Name = "ContentArea"
+	ContentArea.Size = UDim2.new(1, -20, 1, -44)
+	ContentArea.Position = UDim2.new(0, 10, 0, 40)
+	ContentArea.BackgroundTransparency = 1
+	ContentArea.ClipsDescendants = true
+	ContentArea.ZIndex = 51
+	ContentArea.Parent = MainFrame
+
+	local ExecutorPage = Instance.new("Frame")
+	ExecutorPage.Size = UDim2.new(1, 0, 1, 0)
+	ExecutorPage.BackgroundTransparency = 1
+	ExecutorPage.ZIndex = 52
+	ExecutorPage.Parent = ContentArea
+
+	local TabBarHolder = Instance.new("Frame")
+	TabBarHolder.Size = UDim2.new(1, 0, 0, 30)
+	TabBarHolder.BackgroundColor3 = Color3.fromRGB(24, 27, 33)
+	TabBarHolder.BorderSizePixel = 0
+	TabBarHolder.ZIndex = 53
+	TabBarHolder.Parent = ExecutorPage
+	Instance.new("UIStroke", TabBarHolder).Color = Color3.fromRGB(45, 50, 62)
+
+	local TabScroll = Instance.new("ScrollingFrame")
+	TabScroll.Size = UDim2.new(1, -36, 1, 0)
+	TabScroll.BackgroundTransparency = 1
+	TabScroll.BorderSizePixel = 0
+	TabScroll.ScrollBarThickness = 3
+	TabScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+	TabScroll.AutomaticCanvasSize = Enum.AutomaticSize.X
+	TabScroll.ScrollingDirection = Enum.ScrollingDirection.X
+	TabScroll.ZIndex = 54
+	TabScroll.Parent = TabBarHolder
+
+	local TabLayout = Instance.new("UIListLayout")
+	TabLayout.FillDirection = Enum.FillDirection.Horizontal
+	TabLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	TabLayout.Padding = UDim.new(0, 4)
+	TabLayout.Parent = TabScroll
+
+	local AddTabBtn = Instance.new("TextButton")
+	AddTabBtn.Size = UDim2.new(0, 30, 1, 0)
+	AddTabBtn.Position = UDim2.new(1, -30, 0, 0)
+	AddTabBtn.BackgroundColor3 = Color3.fromRGB(34, 38, 47)
+	AddTabBtn.BorderSizePixel = 0
+	AddTabBtn.Text = "+"
+	AddTabBtn.TextColor3 = Color3.fromRGB(230, 235, 245)
+	AddTabBtn.Font = Enum.Font.Code
+	AddTabBtn.TextSize = 16
+	AddTabBtn.ZIndex = 54
+	AddTabBtn.Parent = TabBarHolder
+
+	local TopActionBar = Instance.new("Frame")
+	TopActionBar.Size = UDim2.new(1, 0, 0, 34)
+	TopActionBar.Position = UDim2.new(0, 0, 0, 36)
+	TopActionBar.BackgroundTransparency = 1
+	TopActionBar.ZIndex = 53
+	TopActionBar.Visible = false
+	TopActionBar.Parent = ExecutorPage
+
+	local TopActionLayout = Instance.new("UIListLayout")
+	TopActionLayout.FillDirection = Enum.FillDirection.Horizontal
+	TopActionLayout.Padding = UDim.new(0, 8)
+	TopActionLayout.Parent = TopActionBar
+
+	local function makeTextActionBtn(text, bgColor)
+		local btn = Instance.new("TextButton")
+		btn.Size = UDim2.new(0, 100, 1, 0)
+		btn.BackgroundColor3 = bgColor
+		btn.BorderSizePixel = 0
+		btn.Text = text
+		btn.TextColor3 = Color3.fromRGB(240, 245, 252)
+		btn.Font = Enum.Font.Code
+		btn.TextSize = 13
+		btn.ZIndex = 54
+		btn.Parent = TopActionBar
+		Instance.new("UIStroke", btn).Color = Color3.fromRGB(70, 78, 94)
+		return btn
+	end
+
+	local NewExecuteBtn = makeTextActionBtn("Execute", Color3.fromRGB(36, 92, 62))
+	local NewClearBtn   = makeTextActionBtn("Clear", Color3.fromRGB(52, 56, 66))
+	local NewAttachBtn  = makeTextActionBtn("Attach", Color3.fromRGB(42, 72, 118))
+
+	local EditorHolder = Instance.new("Frame")
+	EditorHolder.Size = UDim2.new(1, 0, 1, -94)
+	EditorHolder.Position = UDim2.new(0, 0, 0, 36)
+	EditorHolder.BackgroundColor3 = Color3.fromRGB(14, 16, 20)
+	EditorHolder.BorderSizePixel = 0
+	EditorHolder.ClipsDescendants = true
+	EditorHolder.ZIndex = 53
+	EditorHolder.Parent = ExecutorPage
+	Instance.new("UIStroke", EditorHolder).Color = Color3.fromRGB(42, 47, 58)
+
+	local EditorScroll = Instance.new("ScrollingFrame")
+	EditorScroll.Size = UDim2.new(1, -8, 1, -8)
+	EditorScroll.Position = UDim2.new(0, 4, 0, 4)
+	EditorScroll.BackgroundTransparency = 1
+	EditorScroll.BorderSizePixel = 0
+	EditorScroll.ScrollBarThickness = 4
+	EditorScroll.ScrollingDirection = Enum.ScrollingDirection.Y
+	EditorScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+	EditorScroll.ClipsDescendants = true
+	EditorScroll.ZIndex = 54
+	EditorScroll.Parent = EditorHolder
+
+	local CodeBox = Instance.new("TextBox")
+	CodeBox.Name = "CodeBox"
+	CodeBox.Size = UDim2.new(1, -12, 0, 220)
+	CodeBox.Position = UDim2.new(0, 4, 0, 2)
+	CodeBox.BackgroundTransparency = 1
+	CodeBox.ClearTextOnFocus = false
+	CodeBox.MultiLine = true
+	CodeBox.RichText = true
+	CodeBox.TextWrapped = true
+	CodeBox.TextScaled = false
+	CodeBox.TextXAlignment = Enum.TextXAlignment.Left
+	CodeBox.TextYAlignment = Enum.TextYAlignment.Top
+	CodeBox.Font = Enum.Font.Code
+	CodeBox.TextSize = 13
+	CodeBox.TextColor3 = Color3.fromRGB(215, 224, 238)
+	CodeBox.PlaceholderText = "-- Scrie codul client-side aici..."
+	CodeBox.Text = ""
+	CodeBox.ZIndex = 55
+	CodeBox.Parent = EditorScroll
+
+	local function syncEditorCanvas()
+		local width = math.max(100, EditorScroll.AbsoluteSize.X - 14)
+		local bounds = CodeBox.TextBounds.Y
+		local minHeight = math.max(40, EditorScroll.AbsoluteSize.Y - 6)
+		local targetHeight = math.max(minHeight, bounds + 24)
+		CodeBox.Size = UDim2.new(0, width, 0, targetHeight)
+		EditorScroll.CanvasSize = UDim2.new(0, 0, 0, targetHeight + 12)
+	end
+
+	CodeBox:GetPropertyChangedSignal("Text"):Connect(syncEditorCanvas)
+	CodeBox:GetPropertyChangedSignal("TextBounds"):Connect(syncEditorCanvas)
+	EditorScroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncEditorCanvas)
+
+	local ClassicBottomBar = Instance.new("Frame")
+	ClassicBottomBar.Size = UDim2.new(1, -120, 0, 48)
+	ClassicBottomBar.Position = UDim2.new(0, 0, 1, -50)
+	ClassicBottomBar.BackgroundTransparency = 1
+	ClassicBottomBar.ZIndex = 53
+	ClassicBottomBar.Parent = ExecutorPage
+
+	local ClassicLayout = Instance.new("UIListLayout")
+	ClassicLayout.FillDirection = Enum.FillDirection.Horizontal
+	ClassicLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+	ClassicLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	ClassicLayout.Padding = UDim.new(0, 12)
+	ClassicLayout.Parent = ClassicBottomBar
+
+	local function makeRoundIconButton(name, bgColor, strokeColor)
+		local btn = Instance.new("ImageButton")
+		btn.Name = name
+		btn.Size = UDim2.new(0, 42, 0, 42)
+		btn.BackgroundColor3 = bgColor
+		btn.BorderSizePixel = 0
+		btn.Image = ""
+		btn.AutoButtonColor = true
+		btn.ZIndex = 54
+		btn.Parent = ClassicBottomBar
+		Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
+		Instance.new("UIStroke", btn).Color = strokeColor
+		return btn
+	end
+
+	local ClassicExecuteBtn = makeRoundIconButton("ExecuteBtn", Color3.fromRGB(36, 92, 62), Color3.fromRGB(90, 200, 135))
+	local ClassicClearBtn   = makeRoundIconButton("ClearBtn", Color3.fromRGB(52, 56, 66), Color3.fromRGB(150, 158, 175))
+	local ClassicInjectBtn  = makeRoundIconButton("InjectBtn", Color3.fromRGB(42, 72, 118), Color3.fromRGB(115, 165, 235))
+	local WolfBtn           = makeRoundIconButton("WolfBtn", Color3.fromRGB(28, 36, 54), Color3.fromRGB(80, 175, 255))
+	local DexBtn            = makeRoundIconButton("DexBtn", Color3.fromRGB(12, 13, 16), Color3.fromRGB(95, 102, 118))
+	local HappyBtn          = makeRoundIconButton("HappyBtn", Color3.fromRGB(34, 165, 78), Color3.fromRGB(145, 255, 180))
+
+	local AttachedBadge = Instance.new("TextLabel")
+	AttachedBadge.Name = "AttachedBadge"
+	AttachedBadge.Size = UDim2.new(0, 110, 0, 24)
+	AttachedBadge.Position = UDim2.new(1, -110, 1, -34)
+	AttachedBadge.BackgroundTransparency = 1
+	AttachedBadge.Text = ""
+	AttachedBadge.TextColor3 = Color3.fromRGB(70, 225, 125)
+	AttachedBadge.Font = Enum.Font.Code
+	AttachedBadge.TextSize = 13
+	AttachedBadge.TextXAlignment = Enum.TextXAlignment.Right
+	AttachedBadge.ZIndex = 54
+	AttachedBadge.Parent = ExecutorPage
+
+	-- ScriptHub
+	local ScriptHubPage = Instance.new("Frame")
+	ScriptHubPage.Size = UDim2.new(1, 0, 1, 0)
+	ScriptHubPage.BackgroundTransparency = 1
+	ScriptHubPage.Visible = false
+	ScriptHubPage.Parent = ContentArea
+
+	local SearchBox = Instance.new("TextBox")
+	SearchBox.Size = UDim2.new(1, 0, 0, 32)
+	SearchBox.BackgroundColor3 = Color3.fromRGB(24, 27, 33)
+	SearchBox.BorderSizePixel = 0
+	SearchBox.Text = ""
+	SearchBox.PlaceholderText = "Search scripts..."
+	SearchBox.TextColor3 = Color3.fromRGB(235, 240, 250)
+	SearchBox.Font = Enum.Font.Code
+	SearchBox.TextSize = 13
+	SearchBox.ClearTextOnFocus = false
+	SearchBox.Parent = ScriptHubPage
+	Instance.new("UIStroke", SearchBox).Color = Color3.fromRGB(62, 68, 82)
+
+	local HubScroll = Instance.new("ScrollingFrame")
+	HubScroll.Size = UDim2.new(1, 0, 1, -42)
+	HubScroll.Position = UDim2.new(0, 0, 0, 42)
+	HubScroll.BackgroundTransparency = 1
+	HubScroll.BorderSizePixel = 0
+	HubScroll.ScrollBarThickness = 4
+	HubScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	HubScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+	HubScroll.Parent = ScriptHubPage
+
+	local HubLayout = Instance.new("UIListLayout")
+	HubLayout.Padding = UDim.new(0, 8)
+	HubLayout.Parent = HubScroll
+
+	local hubCatalog = {
+		{ name = "FPS Boost Local", code = 'settings().Rendering.QualityLevel = Enum.QualityLevel.Level01\nprint("FPS Boost applied")' },
+		{ name = "Reset Character", code = 'local h = game.Players.LocalPlayer.Character and game.Players.LocalPlayer.Character:FindFirstChildOfClass("Humanoid")\nif h then h.Health = 0 end' },
+		{ name = "WalkSpeed 28", code = 'local h = game.Players.LocalPlayer.Character and game.Players.LocalPlayer.Character:FindFirstChildOfClass("Humanoid")\nif h then h.WalkSpeed = 28 end' },
+		{ name = "JumpPower 75", code = 'local h = game.Players.LocalPlayer.Character and game.Players.LocalPlayer.Character:FindFirstChildOfClass("Humanoid")\nif h then h.UseJumpPower = true; h.JumpPower = 75 end' },
+	}
+
+	local function rebuildHubList(filterText)
+		for _, ch in ipairs(HubScroll:GetChildren()) do
+			if ch:IsA("Frame") then ch:Destroy() end
+		end
+		local q = string.lower(tostring(filterText or ""))
+		for _, entry in ipairs(hubCatalog) do
+			if q == "" or string.find(string.lower(entry.name), q, 1, true) then
+				local card = Instance.new("Frame")
+				card.Size = UDim2.new(1, -6, 0, 44)
+				card.BackgroundColor3 = Color3.fromRGB(24, 27, 33)
+				card.BorderSizePixel = 0
+				card.Parent = HubScroll
+				local lbl = Instance.new("TextLabel")
+				lbl.Size = UDim2.new(1, -110, 1, 0)
+				lbl.Position = UDim2.new(0, 10, 0, 0)
+				lbl.BackgroundTransparency = 1
+				lbl.Text = entry.name
+				lbl.TextColor3 = Color3.fromRGB(230, 235, 245)
+				lbl.Font = Enum.Font.Code
+				lbl.TextSize = 13
+				lbl.TextXAlignment = Enum.TextXAlignment.Left
+				lbl.Parent = card
+				local loadBtn = Instance.new("TextButton")
+				loadBtn.Size = UDim2.new(0, 86, 0, 28)
+				loadBtn.Position = UDim2.new(1, -96, 0.5, -14)
+				loadBtn.BackgroundColor3 = Color3.fromRGB(36, 92, 62)
+				loadBtn.BorderSizePixel = 0
+				loadBtn.Text = "Load"
+				loadBtn.TextColor3 = Color3.fromRGB(240, 250, 245)
+				loadBtn.Font = Enum.Font.Code
+				loadBtn.TextSize = 12
+				loadBtn.Parent = card
+				loadBtn.MouseButton1Click:Connect(function()
+					CodeBox.Text = entry.code
+					showFormToast("Loaded: " .. entry.name, false, 3)
+				end)
+			end
+		end
+	end
+	rebuildHubList("")
+	SearchBox:GetPropertyChangedSignal("Text"):Connect(function() rebuildHubList(SearchBox.Text) end)
+
+	-- Client Manager
+	local ClientPage = Instance.new("Frame")
+	ClientPage.Size = UDim2.new(1, 0, 1, 0)
+	ClientPage.BackgroundTransparency = 1
+	ClientPage.Visible = false
+	ClientPage.Parent = ContentArea
+
+	local AvatarImg = Instance.new("ImageLabel")
+	AvatarImg.Size = UDim2.new(0, 96, 0, 96)
+	AvatarImg.Position = UDim2.new(0, 16, 0, 16)
+	AvatarImg.BackgroundColor3 = Color3.fromRGB(24, 27, 33)
+	AvatarImg.BorderSizePixel = 0
+	AvatarImg.Visible = false
+	AvatarImg.Parent = ClientPage
+
+	local ClientInfo = Instance.new("TextLabel")
+	ClientInfo.Size = UDim2.new(1, -132, 0, 96)
+	ClientInfo.Position = UDim2.new(0, 124, 0, 16)
+	ClientInfo.BackgroundTransparency = 1
+	ClientInfo.Text = ""
+	ClientInfo.TextColor3 = Color3.fromRGB(220, 235, 225)
+	ClientInfo.Font = Enum.Font.Code
+	ClientInfo.TextSize = 13
+	ClientInfo.TextXAlignment = Enum.TextXAlignment.Left
+	ClientInfo.TextYAlignment = Enum.TextYAlignment.Top
+	ClientInfo.Visible = false
+	ClientPage.Parent = ContentArea
+	ClientInfo.Parent = ClientPage
+
+	-- Settings
+	local SettingsPage = Instance.new("Frame")
+	SettingsPage.Size = UDim2.new(1, 0, 1, 0)
+	SettingsPage.BackgroundTransparency = 1
+	SettingsPage.Visible = false
+	SettingsPage.Parent = ContentArea
+
+	local isInjected = false
+
+	local function refreshClientManager()
+		if not isInjected then
+			AvatarImg.Visible = false
+			ClientInfo.Visible = false
+			ClientInfo.Text = ""
+			return
+		end
+		AvatarImg.Visible = true
+		ClientInfo.Visible = true
+		if player then
+			ClientInfo.Text = "User: " .. player.Name .. "\nUserId: " .. tostring(player.UserId) .. "\nStatus: attached client"
+			task.spawn(function()
+				local ok, content = pcall(function()
+					return Players:GetUserThumbnailAsync(player.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
+				end)
+				if ok and content and AvatarImg and AvatarImg.Parent then
+					AvatarImg.Image = content
+				end
+			end)
+		end
+	end
+
+	local function setStatus(ready)
+		isInjected = ready
+		if ready then
+			StatusDot.BackgroundColor3 = Color3.fromRGB(70, 210, 120)
+			StatusLabel.Text = "ATTACHED"
+			StatusLabel.TextColor3 = Color3.fromRGB(120, 235, 160)
+			AttachedBadge.Text = "attached"
+		else
+			StatusDot.BackgroundColor3 = Color3.fromRGB(220, 80, 80)
+			StatusLabel.Text = "NOT READY"
+			StatusLabel.TextColor3 = Color3.fromRGB(220, 130, 130)
+			AttachedBadge.Text = ""
+		end
+		refreshClientManager()
+	end
+
+	local function switchPage(name)
+		ExecutorPage.Visible = (name == "Executor" or name == "Dashboard")
+		ScriptHubPage.Visible = (name == "ScriptHub")
+		ClientPage.Visible = (name == "Client Manager")
+		SettingsPage.Visible = (name == "Settings")
+		for k, btn in pairs(navButtons) do
+			local active = (k == name)
+			btn.BackgroundColor3 = active and Color3.fromRGB(36, 41, 50) or Color3.fromRGB(22, 25, 30)
+			btn.TextColor3 = active and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(165, 173, 188)
+		end
+		if name == "Client Manager" then refreshClientManager() end
+	end
+
+	for name, btn in pairs(navButtons) do
+		btn.MouseButton1Click:Connect(function() switchPage(name) end)
+	end
+
+	local function createSettingToggle(yPos, labelText, keyName, onChange)
+		local row = Instance.new("Frame")
+		row.Size = UDim2.new(1, 0, 0, 44)
+		row.Position = UDim2.new(0, 0, 0, yPos)
+		row.BackgroundColor3 = Color3.fromRGB(24, 27, 33)
+		row.BorderSizePixel = 0
+		row.Parent = SettingsPage
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, -120, 1, 0)
+		lbl.Position = UDim2.new(0, 12, 0, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.Text = labelText
+		lbl.TextColor3 = Color3.fromRGB(230, 235, 245)
+		lbl.Font = Enum.Font.Code
+		lbl.TextSize = 13
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.Parent = row
+		local btn = Instance.new("TextButton")
+		btn.Size = UDim2.new(0, 80, 0, 28)
+		btn.Position = UDim2.new(1, -92, 0.5, -14)
+		btn.BorderSizePixel = 0
+		btn.Font = Enum.Font.Code
+		btn.TextSize = 12
+		btn.Parent = row
+		local function paint()
+			local on = settings[keyName] == true
+			btn.Text = on and "ON" or "OFF"
+			btn.BackgroundColor3 = on and Color3.fromRGB(38, 168, 82) or Color3.fromRGB(52, 58, 64)
+			btn.TextColor3 = Color3.fromRGB(245, 250, 248)
+		end
+		paint()
+		btn.MouseButton1Click:Connect(function()
+			settings[keyName] = not (settings[keyName] == true)
+			paint()
+			saveSettings()
+			if onChange then onChange(settings[keyName]) end
+		end)
+	end
+
+	createSettingToggle(12, "Auto Attach", "autoAttach", function(enabled)
+		if enabled and not isInjected then
+			setStatus(true)
+			NewAttachBtn.Visible = false
+			showFormToast("attached client", false, 5)
+			sendRobloxNotify("Xeno", "attached client")
+		elseif not enabled then
+			NewAttachBtn.Visible = true
+		end
+	end)
+
+	createSettingToggle(66, "Show FPS", "showFps", function(enabled)
+		FpsLabel.Visible = enabled
+	end)
+
+	do
+		local frames, acc = 0, 0
+		RunService.RenderStepped:Connect(function(dt)
+			if not FpsLabel.Visible then return end
+			frames += 1
+			acc += dt
+			if acc >= 0.5 then
+				FpsLabel.Text = "FPS: " .. tostring(math.floor((frames / acc) + 0.5))
+				frames, acc = 0, 0
+			end
+		end)
+	end
+
+	-- HappyMod splash (5s) + UI local
+	local HappySplash = Instance.new("Frame")
+	HappySplash.Size = UDim2.new(0, 380, 0, 96)
+	HappySplash.Position = UDim2.new(0.5, -190, 0.5, -48)
+	HappySplash.BackgroundColor3 = Color3.fromRGB(18, 28, 22)
+	HappySplash.BorderSizePixel = 0
+	HappySplash.Visible = false
+	HappySplash.ZIndex = 140
+	HappySplash.Parent = ScreenGui
+	local HappySplashText = Instance.new("TextLabel")
+	HappySplashText.Size = UDim2.new(1, -24, 1, -24)
+	HappySplashText.Position = UDim2.new(0, 12, 0, 12)
+	HappySplashText.BackgroundTransparency = 1
+	HappySplashText.Text = "thanks to launch happy mod and this executor"
+	HappySplashText.TextColor3 = Color3.fromRGB(185, 255, 205)
+	HappySplashText.Font = Enum.Font.Code
+	HappySplashText.TextSize = 14
+	HappySplashText.TextWrapped = true
+	HappySplashText.ZIndex = 141
+	HappySplashText.Parent = HappySplash
+
+	local HappyPanel = Instance.new("Frame")
+	HappyPanel.Size = UDim2.new(0, 360, 0, 290)
+	HappyPanel.Position = UDim2.new(0.5, -180, 0.5, -145)
+	HappyPanel.BackgroundColor3 = Color3.fromRGB(16, 22, 19)
+	HappyPanel.BorderSizePixel = 0
+	HappyPanel.Visible = false
+	HappyPanel.ZIndex = 135
+	HappyPanel.Parent = ScreenGui
+	local HappyClose = Instance.new("TextButton")
+	HappyClose.Size = UDim2.new(0, 28, 0, 24)
+	HappyClose.Position = UDim2.new(1, -34, 0, 5)
+	HappyClose.BackgroundColor3 = Color3.fromRGB(145, 48, 54)
+	HappyClose.Text = "X"
+	HappyClose.TextColor3 = Color3.fromRGB(255, 255, 255)
+	HappyClose.Font = Enum.Font.Code
+	HappyClose.ZIndex = 136
+	HappyClose.Parent = HappyPanel
+	HappyClose.MouseButton1Click:Connect(function() HappyPanel.Visible = false end)
+
+	local splashToken = 0
+	HappyBtn.MouseButton1Click:Connect(function()
+		splashToken += 1; local c = splashToken; HappyPanel.Visible = false; HappySplash.Visible = true
+		task.delay(5, function() if splashToken == c and HappySplash and HappySplash.Parent then HappySplash.Visible = false; HappyPanel.Visible = true end end)
+	end)
+
+	-- Taburi
+	local tabs, activeTabId, nextTabId, isSwitchingTab = {}, nil, 1, false
+	local function getTabScriptPath(id) return SAVE_DIR .. "/tab_" .. tostring(id) .. ".lua" end
+	local function saveManifest()
+		if not fileIOEnabled then return end
+		local list = {}; for _, t in ipairs(tabs) do table.insert(list, { id = t.id, name = t.name }) end
+		local ok, encoded = pcall(function() return HttpService:JSONEncode({ activeTabId = activeTabId, nextTabId = nextTabId, tabs = list }) end)
+		if ok and type(encoded) == "string" then safeWrite(MANIFEST_PATH, encoded) end
+	end
+	local function persistTab(tab, includeManifest)
+		if not fileIOEnabled or not tab then return end
+		safeWrite(getTabScriptPath(tab.id), tab.code or "")
+		if includeManifest then saveManifest() end
+	end
+	local function refreshTabVisuals()
+		for _, tab in ipairs(tabs) do
+			local isActive = (tab.id == activeTabId)
+			tab.button.BackgroundColor3 = isActive and Color3.fromRGB(48, 56, 72) or Color3.fromRGB(30, 34, 42)
+			tab.button.TextColor3 = isActive and Color3.fromRGB(250, 252, 255) or Color3.fromRGB(175, 184, 200)
+		end
+		AddTabBtn.Active = (#tabs < MAX_TABS)
+	end
+	local function selectTab(id, skipSave)
+		if not skipSave and activeTabId ~= nil then for _, t in ipairs(tabs) do if t.id == activeTabId then t.code = CodeBox.Text; persistTab(t, false); break end end end
+		activeTabId = id
+		for _, t in ipairs(tabs) do if t.id == id then isSwitchingTab = true; CodeBox.Text = t.code; isSwitchingTab = false; break end end
+		refreshTabVisuals(); syncEditorCanvas(); saveManifest()
+	end
+	local function createTab(customName, defaultCode, forcedId, shouldSelect)
+		if #tabs >= MAX_TABS then showFormToast("Maxim 12 taburi permise", true, 5); return nil end
+		local id = forcedId or nextTabId; if id >= nextTabId then nextTabId = id + 1 end
+		local name = customName or ("Script " .. tostring(id))
+		local diskCode = safeRead(getTabScriptPath(id))
+		local btn = Instance.new("TextButton"); btn.Size = UDim2.new(0, 96, 1, -4); btn.BackgroundColor3 = Color3.fromRGB(30, 34, 42); btn.BorderSizePixel = 0; btn.Text = name; btn.TextColor3 = Color3.fromRGB(175, 184, 200); btn.Font = Enum.Font.Code; btn.TextSize = 12; btn.ZIndex = 55; btn.Parent = TabScroll
+		local tab = { id = id, name = name, code = (diskCode ~= nil) and diskCode or (defaultCode or ""), button = btn }
+		table.insert(tabs, tab)
+		btn.MouseButton1Click:Connect(function() selectTab(tab.id, false) end)
+		persistTab(tab, false)
+		if shouldSelect ~= false then selectTab(tab.id, false) else refreshTabVisuals() end
+		return tab
+	end
+	local function loadSavedTabs()
+		local raw = safeRead(MANIFEST_PATH); if not raw then return false end
+		local ok, decoded = pcall(function() return HttpService:JSONDecode(raw) end)
+		if not ok or type(decoded) ~= "table" or type(decoded.tabs) ~= "table" or #decoded.tabs == 0 then return false end
+		if type(decoded.nextTabId) == "number" and decoded.nextTabId >= 1 then nextTabId = decoded.nextTabId end
+		for _, entry in ipairs(decoded.tabs) do if #tabs >= MAX_TABS then break end; if type(entry) == "table" and type(entry.id) == "number" then createTab(entry.name or ("Script " .. tostring(entry.id)), "", entry.id, false) end end
+		if #tabs == 0 then return false end
+		selectTab(decoded.activeTabId or tabs[1].id, true); return true
+	end
+
+	CodeBox:GetPropertyChangedSignal("Text"):Connect(function() if isSwitchingTab or activeTabId == nil then return end; for _, tab in ipairs(tabs) do if tab.id == activeTabId then tab.code = CodeBox.Text; persistTab(tab, false); break end end end)
+	AddTabBtn.MouseButton1Click:Connect(function() createTab(nil, "", nil, true); saveManifest() end)
+	if not loadSavedTabs() then createTab("Main", 'print("Client ready: " .. game.Players.LocalPlayer.Name)', 1, true); saveManifest() end
+
+	local isMinimized, currentMode = false, "classic"
+	local normalSize = MainFrame.Size
+
+	local function applyMode(mode)
+		currentMode = mode
+		SelectorFrame.Visible = false
+		MainFrame.Visible = true
+		isMinimized = false
+		MinBtn.Text = "-"
+		MainFrame.Size = normalSize
+		switchPage("Executor")
+
+		if mode == "new" then
+			TitleLabel.Text = "XENO // NEW"
+			SideBar.Visible = true
+			TopActionBar.Visible = true
+			ClassicBottomBar.Visible = false
+			ContentArea.Position = UDim2.new(0, 160, 0, 40)
+			ContentArea.Size = UDim2.new(1, -170, 1, -44)
+			EditorHolder.Position = UDim2.new(0, 0, 0, 76)
+			EditorHolder.Size = UDim2.new(1, 0, 1, -120)
+			NewAttachBtn.Visible = not settings.autoAttach
+		else
+			TitleLabel.Text = "XENO // CLASSIC"
+			SideBar.Visible = false
+			TopActionBar.Visible = false
+			ClassicBottomBar.Visible = true
+			ContentArea.Position = UDim2.new(0, 10, 0, 40)
+			ContentArea.Size = UDim2.new(1, -20, 1, -44)
+			EditorHolder.Position = UDim2.new(0, 0, 0, 36)
+			EditorHolder.Size = UDim2.new(1, 0, 1, -94)
+		end
+
+		if settings.autoAttach and not isInjected then
+			setStatus(true)
+			showFormToast("attached client", false, 5)
+			sendRobloxNotify("Xeno", "attached client")
+		end
+		task.defer(syncEditorCanvas)
+	end
+
+	ClassicPick.MouseButton1Click:Connect(function() applyMode("classic") end)
+	NewPick.MouseButton1Click:Connect(function() applyMode("new") end)
+
+	local function runClientCode(source)
+		local loader = (type(getgenv) == "function" and getgenv().loadstring) or loadstring
+		if type(loader) ~= "function" then showFormToast("loadstring indisponibil", true, 5); return false end
+		local fn, compileErr = loader(source)
+		if not fn then showFormToast("Eroare sintaxa", true, 5); warn("[Xeno UI] " .. tostring(compileErr)); return false end
+		task.spawn(function() pcall(fn) end)
+		return true
+	end
+
+	local function doExecute()
+		if not isInjected then showFormToast("no attached please attach client", true, 5); return end
+		if CodeBox.Text:gsub("%s+", "") == "" then showFormToast("no script for execute", true, 5); return end
+		runClientCode(CodeBox.Text)
+	end
+
+	local function doClear()
+		CodeBox.Text = ""
+		for _, tab in ipairs(tabs) do if tab.id == activeTabId then tab.code = ""; persistTab(tab, false); break end end
+	end
+
+	local function doAttach()
+		if isInjected then showFormToast("Deja atasat", false, 5); return end
+		local loader = (type(getgenv) == "function" and getgenv().loadstring) or loadstring
+		local ready = (type(loader) == "function") and (ScreenGui.Parent ~= nil)
+		setStatus(ready)
+		if ready then
+			showFormToast("attached client", false, 5)
+			sendRobloxNotify("Xeno", "attached client")
+		else
+			showFormToast("no attached please attach client", true, 5)
+		end
+	end
+
+	NewExecuteBtn.MouseButton1Click:Connect(doExecute)
+	ClassicExecuteBtn.MouseButton1Click:Connect(doExecute)
+	NewClearBtn.MouseButton1Click:Connect(doClear)
+	ClassicClearBtn.MouseButton1Click:Connect(doClear)
+	NewAttachBtn.MouseButton1Click:Connect(doAttach)
+	ClassicInjectBtn.MouseButton1Click:Connect(doAttach)
+
+	WolfBtn.MouseButton1Click:Connect(function()
+		task.spawn(function()
+			local ok, raw = pcall(function() return game:HttpGet(ROXPLOIT_URL) end)
+			if ok and type(raw) == "string" and raw ~= "" then runClientCode(raw) else showFormToast("Ro.Xploit 6.0 fetch failed", true, 5) end
+		end)
+	end)
+
+	DexBtn.MouseButton1Click:Connect(function()
+		task.spawn(function()
+			local loader = (type(getgenv) == "function" and getgenv().loadstring) or loadstring
+			if type(loader) ~= "function" then showFormToast("loadstring indisponibil", true, 5); return end
+			local ok, fn = pcall(function() return loader(game:HttpGet(DEX_URL)) end)
+			if ok and type(fn) == "function" then task.spawn(function() pcall(fn) end); return end
+			for _, u in ipairs(DEX_FALLBACK_URLS) do
+				local okFb, fnFb = pcall(function() return loader(game:HttpGet(u)) end)
+				if okFb and type(fnFb) == "function" then task.spawn(function() pcall(fnFb) end); return end
+			end
+			showFormToast("Dex fetch blocked", true, 5)
+		end)
+	end)
+
+	MinBtn.MouseButton1Click:Connect(function()
+		isMinimized = not isMinimized
+		SideBar.Visible = (not isMinimized) and (currentMode == "new")
+		ContentArea.Visible = not isMinimized
+		MinBtn.Text = isMinimized and "+" or "-"
+		MainFrame.Size = isMinimized and UDim2.new(0, normalSize.X.Offset, 0, 34) or normalSize
+	end)
+
+	CloseBtn.MouseButton1Click:Connect(function()
+		for _, tab in ipairs(tabs) do if tab.id == activeTabId then tab.code = CodeBox.Text end; persistTab(tab, false) end
+		saveManifest(); saveSettings()
+		if getgenv then getgenv().__XENO_UI_RUNNING = false end
+		ScreenGui:Destroy()
+	end)
+
+	do
+		local dragging, dragStart, startPos
+		TopBar.InputBegan:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType.Touch then dragging = true; dragStart = input.Position; startPos = MainFrame.Position end end)
+		UserInputService.InputChanged:Connect(function(input) if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType.Touch) then local delta = input.Position - dragStart; MainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y) end end)
+		UserInputService.InputEnded:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType.Touch then dragging = false end end)
+	end
+end
+
+local okBoot, errBoot = pcall(bootXenoUI)
+if not okBoot then
+	warn("[Xeno UI Boot Error] " .. tostring(errBoot))
+end
